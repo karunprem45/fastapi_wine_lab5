@@ -1,6 +1,7 @@
 """Compare three models on the Wine data, keep the best one, and save it with its metrics.
 
 Steps:
+0. Load data/wine.csv and validate it (see src/data.py).
 1. Stratified 75/25 train/test split.
 2. 10x repeated 5-fold CV on the training set for each candidate (50 fits each),
    so the comparison isn't decided by one lucky split.
@@ -25,7 +26,7 @@ from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 from sklearn.tree import DecisionTreeClassifier
 
-from src.data import CLASS_NAMES, FEATURE_NAMES, RANDOM_STATE, load_data, split_data
+from src.data import CLASS_NAMES, FEATURE_NAMES, RANDOM_STATE, describe, load_data, split_data
 
 MODEL_DIR = Path(__file__).resolve().parent.parent / "model"
 MODEL_PATH = MODEL_DIR / "wine_model.pkl"
@@ -80,8 +81,9 @@ def noise_test(model, X_test, y_test, feature_std):
     return out
 
 
-def fit_model():
-    X, y = load_data()
+def fit_model(data_path=None):
+    X, y = load_data(data_path) if data_path else load_data()  # raises DataValidationError if the CSV has any problem
+    print(describe(X, y) + "\n")
     X_train, X_test, y_train, y_test = split_data(X, y)
 
     comparison = compare_models(X_train, y_train)
@@ -100,7 +102,7 @@ def fit_model():
     metrics = {
         "selected_model": best_name,
         "selection_rule": "highest mean macro F1 over 10x repeated 5-fold CV on the training set",
-        "dataset": "UCI Wine (sklearn.datasets.load_wine)",
+        "dataset": "UCI Wine, data/wine.csv",
         "trained_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "sklearn_version": sklearn.__version__,
         "n_train": int(len(X_train)),
@@ -136,4 +138,16 @@ def fit_model():
 
 
 if __name__ == "__main__":
-    fit_model()
+    import argparse
+    import sys
+
+    from src.data import DataValidationError
+
+    parser = argparse.ArgumentParser(description="Compare models on the Wine data and save the best one.")
+    parser.add_argument("--data", help="CSV to train on (default: data/wine.csv)")
+    args = parser.parse_args()
+    try:
+        fit_model(args.data)
+    except DataValidationError as e:
+        print(f"training stopped, {e}", file=sys.stderr)
+        sys.exit(1)

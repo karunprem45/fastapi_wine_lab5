@@ -109,31 +109,46 @@ def test_request_id_and_timing_headers(client):
     assert len(r.headers["X-Request-ID"]) == 12  # generated when the client sends none
 
 
-def test_internal_error_does_not_leak_details(client):
-    class BrokenModel:
-        def predict_proba(self, X):
-            raise RuntimeError("secret internal path /opt/models/wine.pkl")
+class BrokenModel:
+    def predict_proba(self, X):
+        raise RuntimeError("secret internal path /opt/models/wine.pkl")
 
+
+@pytest.fixture
+def broken_model():
+    """Swap in a model that always crashes, and put the real one back afterwards."""
     real = state["model"]
     state["model"] = BrokenModel()
-    try:
-        r = client.post("/predict", json=SAMPLE, headers={"X-Request-ID": "err1"})
-    finally:
-        state["model"] = real
+    yield
+    state["model"] = real
 
+
+def test_internal_error_does_not_leak_details(client, broken_model):
+    r = client.post("/predict", json=SAMPLE, headers={"X-Request-ID": "err1"})
     assert r.status_code == 500
     assert r.json() == {"detail": "Internal server error", "request_id": "err1"}
+    assert r.headers["X-Request-ID"] == "err1"
     assert "secret" not in r.text
 
 
-def test_metrics_count_requests_and_predictions(client):
+def test_metrics_count_predictions(client):
     before = client.get("/metrics").json()
-    client.post("/predict", json=SAMPLE)
-    client.post("/predict", json={**SAMPLE, "proline": 2500})
+    client.post("/predict", json=SAMPLE)                         # normal cultivar 0 wine
+    client.post("/predict", json={**SAMPLE, "proline": 2500})    # flagged as out of range
+    client.post("/predict", json={**SAMPLE, "alcohol": -1})      # rejected, 422
     after = client.get("/metrics").json()
 
-    assert after["requests_total"] == before["requests_total"] + 2
-    assert after["predictions_by_class"]["cultivar_0"] >= before["predictions_by_class"].get("cultivar_0", 0) + 1
+    assert after["requests_total"] == before["requests_total"] + 3
+    assert after["predictions_by_class"]["cultivar_0"] == before["predictions_by_class"].get("cultivar_0", 0) + 2
     assert after["out_of_range_predictions"] == before["out_of_range_predictions"] + 1
-    assert after["errors_total"] >= 1  # from the broken-model test above
+    assert after["status_codes"]["422"] == before["status_codes"].get("422", 0) + 1
+    assert after["errors_total"] == before["errors_total"]
     assert after["avg_latency_ms"] > 0
+
+
+def test_metrics_count_errors(client, broken_model):
+    before = client.get("/metrics").json()
+    client.post("/predict", json=SAMPLE)
+    after = client.get("/metrics").json()
+    assert after["errors_total"] == before["errors_total"] + 1
+    assert after["status_codes"]["500"] == before["status_codes"].get("500", 0) + 1

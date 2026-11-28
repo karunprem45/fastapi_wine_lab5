@@ -1,8 +1,8 @@
 {
   "selected_model": "logistic_regression",
   "selection_rule": "highest mean macro F1 over 10x repeated 5-fold CV on the training set",
-  "dataset": "UCI Wine (sklearn.datasets.load_wine)",
-  "trained_at": "2026-11-28T18:44:44+00:00",
+  "dataset": "UCI Wine, data/wine.csv",
+  "trained_at": "2026-11-28T19:36:03+00:00",
   "sklearn_version": "1.5.2",
   "n_train": 133,
   "n_test": 45,

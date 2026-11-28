@@ -4,6 +4,7 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
+COPY data/ data/
 COPY src/ src/
 # train inside the image so the model always matches the sklearn version installed here
 RUN python -m src.train
