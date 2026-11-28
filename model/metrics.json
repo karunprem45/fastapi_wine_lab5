@@ -1,33 +1,108 @@
 {
-  "selected_model": "logistic_regression",
-  "selection_rule": "highest mean macro F1 over 10x repeated 5-fold CV on the training set",
+  "selected_model": "logistic_regression (tuned)",
+  "selected_params": {
+    "C": 10
+  },
+  "selection_rule": "highest mean macro F1 in nested CV on the training set (outer 5x repeated 5-fold, inner 3-fold grid search tuned on log loss); final hyperparameters from 5-fold grid search on log loss over the full training set",
   "dataset": "UCI Wine, data/wine.csv",
-  "trained_at": "2026-11-28T19:49:07+00:00",
+  "trained_at": "2026-11-28T20:57:01+00:00",
   "sklearn_version": "1.5.2",
   "n_train": 133,
   "n_test": 45,
   "model_comparison": {
     "decision_tree (original lab)": {
-      "cv_accuracy_mean": 0.9081,
-      "cv_accuracy_std": 0.0496,
-      "cv_macro_f1_mean": 0.9101,
-      "cv_macro_f1_std": 0.0491
+      "cv_accuracy_mean": 0.9113,
+      "cv_accuracy_std": 0.0365,
+      "cv_macro_f1_mean": 0.9136,
+      "cv_macro_f1_std": 0.0362,
+      "cv_log_loss_mean": 2.9969,
+      "cv_log_loss_std": 1.21,
+      "grid": {
+        "max_depth": [
+          3
+        ]
+      },
+      "params_picked_in_outer_folds": {
+        "{\"max_depth\": 3}": 25
+      }
     },
-    "logistic_regression": {
-      "cv_accuracy_mean": 0.9797,
-      "cv_accuracy_std": 0.025,
-      "cv_macro_f1_mean": 0.9801,
-      "cv_macro_f1_std": 0.0246
+    "decision_tree (tuned)": {
+      "cv_accuracy_mean": 0.8945,
+      "cv_accuracy_std": 0.0459,
+      "cv_macro_f1_mean": 0.897,
+      "cv_macro_f1_std": 0.046,
+      "cv_log_loss_mean": 1.7104,
+      "cv_log_loss_std": 1.1346,
+      "grid": {
+        "max_depth": [
+          2,
+          3,
+          5,
+          null
+        ],
+        "min_samples_leaf": [
+          1,
+          5
+        ]
+      },
+      "params_picked_in_outer_folds": {
+        "{\"max_depth\": 2, \"min_samples_leaf\": 1}": 12,
+        "{\"max_depth\": 2, \"min_samples_leaf\": 5}": 10,
+        "{\"max_depth\": 3, \"min_samples_leaf\": 5}": 3
+      }
     },
-    "random_forest": {
-      "cv_accuracy_mean": 0.9766,
-      "cv_accuracy_std": 0.0249,
-      "cv_macro_f1_mean": 0.977,
-      "cv_macro_f1_std": 0.0247
+    "logistic_regression (tuned)": {
+      "cv_accuracy_mean": 0.9713,
+      "cv_accuracy_std": 0.0223,
+      "cv_macro_f1_mean": 0.972,
+      "cv_macro_f1_std": 0.0215,
+      "cv_log_loss_mean": 0.0631,
+      "cv_log_loss_std": 0.0441,
+      "grid": {
+        "C": [
+          0.01,
+          0.1,
+          1,
+          10,
+          100,
+          1000
+        ]
+      },
+      "params_picked_in_outer_folds": {
+        "{\"C\": 10}": 17,
+        "{\"C\": 100}": 3,
+        "{\"C\": 1000}": 3,
+        "{\"C\": 1}": 2
+      }
+    },
+    "random_forest (tuned)": {
+      "cv_accuracy_mean": 0.97,
+      "cv_accuracy_std": 0.0259,
+      "cv_macro_f1_mean": 0.9706,
+      "cv_macro_f1_std": 0.0258,
+      "cv_log_loss_mean": 0.1537,
+      "cv_log_loss_std": 0.0345,
+      "grid": {
+        "max_depth": [
+          4,
+          null
+        ],
+        "max_features": [
+          "sqrt",
+          0.5
+        ]
+      },
+      "params_picked_in_outer_folds": {
+        "{\"max_depth\": null, \"max_features\": 0.5}": 15,
+        "{\"max_depth\": null, \"max_features\": \"sqrt\"}": 8,
+        "{\"max_depth\": 4, \"max_features\": 0.5}": 2
+      }
     }
   },
-  "test_accuracy": 1.0,
-  "test_macro_f1": 1.0,
+  "test_accuracy": 0.9778,
+  "test_macro_f1": 0.9765,
+  "test_log_loss": 0.0523,
+  "test_mean_confidence": 0.9651,
   "test_confusion_matrix": [
     [
       15,
@@ -41,8 +116,8 @@
     ],
     [
       0,
-      0,
-      12
+      1,
+      11
     ]
   ],
   "noise_test_accuracy": {
@@ -52,17 +127,23 @@
       "0.5": 0.8156,
       "1.0": 0.6778
     },
-    "logistic_regression": {
-      "0.0": 1.0,
-      "0.25": 0.9822,
-      "0.5": 0.9411,
-      "1.0": 0.8522
+    "decision_tree (tuned)": {
+      "0.0": 0.8667,
+      "0.25": 0.8256,
+      "0.5": 0.7378,
+      "1.0": 0.6356
     },
-    "random_forest": {
+    "logistic_regression (tuned)": {
+      "0.0": 0.9778,
+      "0.25": 0.9678,
+      "0.5": 0.94,
+      "1.0": 0.8411
+    },
+    "random_forest (tuned)": {
       "0.0": 1.0,
-      "0.25": 0.9733,
-      "0.5": 0.9367,
-      "1.0": 0.8233
+      "0.25": 0.97,
+      "0.5": 0.9122,
+      "1.0": 0.7767
     }
   },
   "feature_ranges": {

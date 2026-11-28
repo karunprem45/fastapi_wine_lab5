@@ -171,6 +171,7 @@ async def model_info():
     m = state.get("metrics", {})
     return {
         "selected_model": m.get("selected_model"),
+        "selected_params": m.get("selected_params"),
         "selection_rule": m.get("selection_rule"),
         "features": FEATURE_NAMES,
         "classes": CLASS_NAMES,

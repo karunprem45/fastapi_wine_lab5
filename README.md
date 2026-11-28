@@ -2,7 +2,7 @@
 
 For this lab I took the FastAPI lab from the course repo ([API_Labs/FastAPI_Labs](https://github.com/raminmohammadi/MLOps/tree/main/Labs/API_Labs/FastAPI_Labs)) and changed the dataset, the model selection, most of the API, and how it is tested and deployed.
 
-The original lab trains a decision tree on Iris and serves it with one `/predict` endpoint. Mine uses the UCI Wine dataset (178 wines, 13 chemical measurements, 3 grape cultivars), loaded from a CSV and checked before training. It compares three models and serves the best one through six endpoints. It also has input limits, request logging, a metrics endpoint, 25 tests, and a Docker image that CI builds and smoke-tests on every push.
+The original lab trains a decision tree on Iris and serves it with one `/predict` endpoint. Mine uses the UCI Wine dataset (178 wines, 13 chemical measurements, 3 grape cultivars), loaded from a CSV and checked before training. It compares four models with nested cross-validation and tuned hyperparameters, and serves the best one through six endpoints. It also has input limits, request logging, a metrics endpoint, 28 tests, and a Docker image that CI builds and smoke-tests on every push.
 
 ## Changes from the original lab
 
@@ -10,15 +10,15 @@ The original lab trains a decision tree on Iris and serves it with one `/predict
 |---|---|---|
 | Data | Iris from `sklearn.datasets` | Wine from `data/wine.csv`, 13 features, stratified 75/25 split |
 | Data checks | none | columns, empty cells, non-numbers, labels, value limits, duplicates and class sizes are checked before training, and training stops if anything fails |
-| Model | Decision tree, depth 3 | Compares decision tree, logistic regression and random forest with 10x repeated 5-fold CV, then keeps the best |
-| Evaluation | none | CV accuracy and macro F1, test accuracy, confusion matrix, and a noise test, all saved to `model/metrics.json` |
+| Model | Decision tree, depth 3 | Original tree as a baseline plus a tuned decision tree, logistic regression and random forest. Nested CV with grid search picks the model type and its settings, using the training set only |
+| Evaluation | none | CV accuracy, macro F1 and log loss; test accuracy, F1, log loss, confidence and confusion matrix; noise test. All saved to `model/metrics.json` |
 | `/predict` output | class number | class, cultivar name, confidence, probability per class, and a list of inputs outside the training range |
 | Other endpoints | `/` | `/health`, `/model/info`, `/metrics`, `/predict/batch` (1 to 100 wines) |
 | Validation | type checks | every feature has a lower limit (0) and a realistic upper limit, and unknown field names are rejected |
 | Errors | `str(e)` returned to the client | real error logged on the server, client gets a generic message plus a request id |
 | Logging | none | one log line per request with method, path, status, latency and request id |
 | Model loading | read from disk on every request | read once at startup (FastAPI `lifespan`) |
-| Tests | none | 25 pytest tests (17 API, 8 data), each one passes on its own |
+| Tests | none | 28 pytest tests (17 API, 8 data, 3 training), each one passes on its own |
 | CI | none | GitHub Actions: train, run tests, build the Docker image, start it, smoke-test it |
 | Docker | none | non-root user, built-in health check |
 
@@ -41,29 +41,47 @@ If anything fails, training stops with exit code 1 and lists every problem with 
 
 ## Model comparison
 
-I expected the random forest to win, so I kept the original lab's decision tree as a baseline and added logistic regression as a simpler option. Each model gets the same scaler and is scored with 10x repeated 5-fold CV on the training set (50 fits per model). That way the result doesn't depend on one lucky split.
+I compare four candidates. The first is the exact model from the original lab (a depth-3 decision tree, untuned), kept as a baseline. The other three are a decision tree, logistic regression and a random forest, each with a small hyperparameter grid:
 
-**The model is picked by CV score only.** The test set (45 wines) is split off first and isn't used until the model has been chosen. Then it is used once to report the final numbers. The scaler sits inside the pipeline, so every CV fold fits its own scaler on its own training part and nothing leaks from the validation folds.
+| Model | Grid searched |
+|---|---|
+| Decision tree (original lab) | max_depth = 3, fixed |
+| Decision tree (tuned) | max_depth ∈ {2, 3, 5, None}, min_samples_leaf ∈ {1, 5} |
+| Logistic regression (tuned) | C ∈ {0.01, 0.1, 1, 10, 100, 1000} |
+| Random forest (tuned), 100 trees | max_depth ∈ {4, None}, max_features ∈ {sqrt, 0.5} |
 
-| Model | CV accuracy | CV macro F1 |
-|---|---|---|
-| Decision tree, depth 3 (original lab) | 0.908 ± 0.050 | 0.910 ± 0.049 |
-| **Logistic regression (selected)** | **0.980 ± 0.025** | **0.980 ± 0.025** |
-| Random forest, 200 trees | 0.977 ± 0.025 | 0.977 ± 0.025 |
+**How the model is picked: nested CV on the training set only.** The test set (45 wines) is split off first and isn't touched until a model has been picked and tuned.
 
-Logistic regression and the random forest are basically tied: the 0.003 gap is much smaller than the ±0.025 spread. The script still picks the higher mean, so the API serves logistic regression. A simpler model that's just as accurate is easier to explain and faster to run, so I'm fine with that. The decision tree from the original lab is clearly worse, about 7 points lower and twice as variable.
+- **Outer loop:** 5-fold CV repeated 5 times (25 folds) scores each model type.
+- **Inner loop:** inside each outer fold, a 3-fold grid search picks the hyperparameters using only that fold's training part. The tuning never sees the data it's scored on, so the outer scores aren't inflated by tuning.
+- The model type with the best mean outer macro F1 wins. Its final hyperparameters come from a 5-fold grid search on the full training set, and the test set is then used once to report the final numbers.
+- The scaler sits inside the pipeline, so every fold fits its own scaler on its own training part and nothing leaks.
 
-On the held-out test set (45 wines), the selected model gets every wine right: accuracy 1.0, confusion matrix `[[15,0,0],[0,18,0],[0,0,12]]`. Wine is an easy dataset, so a perfect score on 45 samples doesn't mean much. That's why I added a noise test.
+**The grid search is tuned on log loss, not on F1.** The API returns probabilities, and log loss is the score that punishes both wrong answers and badly calibrated confidence. My first version tuned on F1. Logistic regression then chose C = 0.01, which in CV on the training set was 98.5% accurate but only 64% confident on average. The probabilities the API returned were too soft to be useful. Switching the tuning score to log loss fixed that, and only training-set CV was used to spot the problem and make the change.
+
+| Model | CV accuracy | CV macro F1 | CV log loss |
+|---|---|---|---|
+| Decision tree (original lab) | 0.911 ± 0.036 | 0.914 ± 0.036 | 2.997 ± 1.210 |
+| Decision tree (tuned) | 0.894 ± 0.046 | 0.897 ± 0.046 | 1.710 ± 1.135 |
+| **Logistic regression (tuned, selected)** | **0.971 ± 0.022** | **0.972 ± 0.021** | **0.063 ± 0.044** |
+| Random forest (tuned) | 0.970 ± 0.026 | 0.971 ± 0.026 | 0.154 ± 0.035 |
+
+On accuracy and F1, logistic regression and the random forest are tied, since the 0.001 gap is far inside the ±0.02 spread. On log loss, logistic regression is clearly better (0.063 vs 0.154): its probabilities are much more trustworthy. The final setting is **C = 10**, which sits in the middle of the grid, not at an edge. It was also the most common pick across the 25 outer folds (17 of 25), so the tuning is stable.
+
+Both decision trees have a huge log loss because a single tree gives hard 0/1 probabilities and pays heavily when it's wrong. The "tuned" tree is slightly worse than the original: tuning on log loss pushes it towards very shallow trees, which are less confidently wrong but also less accurate.
+
+**Test set (used once):** accuracy 0.978, macro F1 0.977, log loss 0.052, mean confidence 0.965, confusion matrix `[[15,0,0],[0,18,0],[0,1,11]]`. One cultivar 2 wine is called cultivar 1. That's in line with the CV estimate of about 97%.
 
 **Noise test.** I add Gaussian noise to the test features, with standard deviation equal to k times each feature's own standard deviation, and average the accuracy over 20 noise draws:
 
 | Model | k = 0 | k = 0.25 | k = 0.5 | k = 1.0 |
 |---|---|---|---|---|
 | Decision tree (original lab) | 0.956 | 0.913 | 0.816 | 0.678 |
-| Logistic regression | 1.000 | 0.982 | 0.941 | 0.852 |
-| Random forest | 1.000 | 0.973 | 0.937 | 0.823 |
+| Decision tree (tuned) | 0.867 | 0.826 | 0.738 | 0.636 |
+| Logistic regression (tuned) | 0.978 | 0.968 | 0.940 | 0.841 |
+| Random forest (tuned) | 1.000 | 0.970 | 0.912 | 0.777 |
 
-Without noise the test set is too easy to separate the models, but with noise the differences show. Logistic regression holds up best, and the decision tree loses about 28 points at k = 1. The noise test is only a report. It runs after the model has been picked, and it doesn't change what gets saved. It does agree with the CV result, though, which is reassuring.
+The random forest happens to get all 45 clean test wines right, but it falls off faster than logistic regression as noise grows. The noise test is only a report: it runs after the model is picked and doesn't change what gets saved.
 
 ![Model comparison](assets/02_model_comparison.png)
 
@@ -73,11 +91,11 @@ Without noise the test set is too easy to separate the models, but with noise th
 
 ![Swagger docs](assets/03_docs_overview.png)
 
-**Single prediction.** Row 59 of the dataset is a cultivar 1 wine. The model predicts it with 0.999 confidence, and `out_of_range_features` is empty because every value is normal.
+**Single prediction.** Row 59 of the dataset is a cultivar 1 wine, and the model is fully confident about it (1.0 after rounding to 4 decimals), and `out_of_range_features` is empty because every value is normal.
 
 ![Single prediction](assets/04_predict_single.png)
 
-**Batch prediction** with one wine from each cultivar (rows 0, 59 and 130). All three are correct. The cultivar 2 wine is the least certain (0.64), and most of the remaining probability goes to cultivar 1.
+**Batch prediction** with one wine from each cultivar (rows 0, 59 and 130). All three are correct. The cultivar 2 wine is the least certain (0.63), and most of the remaining probability goes to cultivar 1. That fits the test set, where the one mistake was also a cultivar 2 wine called cultivar 1.
 
 ![Batch prediction](assets/05_predict_batch.png)
 
@@ -97,7 +115,7 @@ Without noise the test set is too easy to separate the models, but with noise th
 
 ![Request logs](assets/09_request_logs.png)
 
-**Tests.** All 25 pass, and each one also passes when run alone, so no test depends on another having run first:
+**Tests.** All 28 pass, and each one also passes when run alone, so no test depends on another having run first:
 
 ![pytest](assets/10_pytest.png)
 
@@ -124,12 +142,13 @@ fastapi_wine_lab5/
 ├── scripts/smoke_test.sh      calls a running server and fails on any bad response
 ├── src/
 │   ├── data.py                load CSV, data checks, split, input limits
-│   ├── train.py               compare models, pick best, evaluate, save
+│   ├── train.py               nested CV + grid search, pick best, evaluate, save
 │   ├── predict.py             load model, predict, flag out-of-range inputs
 │   └── main.py                FastAPI app, logging middleware, metrics
 ├── tests/
 │   ├── test_api.py            endpoint tests
-│   └── test_data.py           data check tests
+│   ├── test_data.py           data check tests
+│   └── test_train.py          model selection tests
 ├── Dockerfile
 └── requirements.txt
 ```
@@ -163,7 +182,7 @@ docker run -d -p 8000:8000 --name wine-api wine-api
 |---|---|---|
 | GET | `/` | name of the service and a link to the docs |
 | GET | `/health` | says whether the model is loaded (used by the Docker health check) |
-| GET | `/model/info` | selected model, comparison table, test results, noise test |
+| GET | `/model/info` | selected model and its hyperparameters, comparison table, test results, noise test |
 | GET | `/metrics` | request and prediction counts since startup |
 | POST | `/predict` | one wine |
 | POST | `/predict/batch` | list of 1 to 100 wines |
@@ -192,8 +211,8 @@ curl -X POST http://127.0.0.1:8000/predict \
 ```
 
 ```json
-{"class_id": 1, "cultivar": "cultivar_1", "confidence": 0.999,
- "probabilities": {"cultivar_0": 0.0003, "cultivar_1": 0.999, "cultivar_2": 0.0007},
+{"class_id": 1, "cultivar": "cultivar_1", "confidence": 1.0,
+ "probabilities": {"cultivar_0": 0.0, "cultivar_1": 1.0, "cultivar_2": 0.0},
  "out_of_range_features": []}
 ```
 
@@ -217,11 +236,19 @@ Data (`tests/test_data.py`):
 - a misspelled column, an empty cell, a text value, a label of 3, out-of-range values, a duplicate row and a class with only 5 rows are each caught
 - when there are several problems, all of them are reported, not just the first
 
+Training (`tests/test_train.py`):
+
+- **the test set can't affect the choice.** The full training pipeline runs twice, once normally and once with every test row replaced by random numbers. The chosen model, its hyperparameters and every CV score come out identical, and only the test score changes. This is the check that selection really is CV-only.
+- the metrics file and model are written (to a temp folder, so tests never overwrite `model/`)
+- logistic regression's chosen C is not at either end of its grid, which would be a sign the grid is too narrow
+
 ## What I learned
 
-- **Pick the model with CV, then touch the test set once.** In Lab 3 I picked the champion by test RMSE, and the feedback was to use CV RMSE so the test set stays truly held out. Here selection only looks at CV scores on the training set. The test set is opened after the choice is made, so the reported test numbers are an honest estimate.
-- **The model I expected to win didn't.** I assumed the random forest would beat logistic regression. Over 50 CV fits they're tied within noise, and logistic regression holds up slightly better when noise is added. I let the selection rule decide instead of my expectation.
-- **A perfect test score can hide differences.** All three models look fine on clean test data, but adding noise showed that the original decision tree breaks down much faster.
+- **Pick the model with CV, then touch the test set once.** In Lab 3 I picked the champion by test RMSE, and the feedback was to use CV RMSE so the test set stays truly held out. Here both the model type and its hyperparameters are chosen by nested CV on the training set. A test in `tests/test_train.py` proves that replacing the test rows with random numbers doesn't change the choice.
+- **Tuning needs its own CV loop.** If I tuned hyperparameters and scored the model on the same folds, the scores would look better than they really are. Nested CV keeps the tuning inside each outer fold, so the outer score is fair.
+- **The metric you tune on matters.** Tuning on F1 gave a model that was right 98.5% of the time but only 64% confident. Because the API returns probabilities, I switched to log loss, and confidence went up to about 96% with the same accuracy.
+- **Watch the edges of the grid.** When the best value is the smallest or largest one tried, the real best might be outside the grid. I widened the C grid until the pick landed in the middle, and added a test for it.
+- **The model I expected to win didn't.** I assumed the random forest would win. It ties logistic regression on accuracy, but its probabilities are worse and it drops off faster under noise.
 - **Check the data before training, not after.** Putting the checks in front of training means a broken CSV fails the Docker build and CI, instead of quietly producing a worse model.
 - **Reject vs. flag.** Some inputs are impossible (negative magnesium), so the API rejects them. Others are just unusual (very high proline), so the API answers but warns. Getting that split right was more useful than adding more validation rules.
 - **Tests should stand alone.** My first metrics test only passed because another test had run before it. Using a fixture for the broken model fixed that, and now every test passes on its own.

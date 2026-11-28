@@ -34,10 +34,16 @@ def test_model_info_reports_comparison(client):
     assert body["test_accuracy"] >= 0.9
 
     comparison = body["model_comparison"]
-    assert len(comparison) == 3
+    assert len(comparison) == 4
     assert "decision_tree (original lab)" in comparison
     best = max(comparison, key=lambda n: comparison[n]["cv_macro_f1_mean"])
     assert body["selected_model"] == best
+
+    # the chosen hyperparameters must come from that model's grid
+    grid = comparison[best]["grid"]
+    assert body["selected_params"].keys() == grid.keys()
+    for name, value in body["selected_params"].items():
+        assert value in grid[name]
 
 
 # ---------- predictions ----------
