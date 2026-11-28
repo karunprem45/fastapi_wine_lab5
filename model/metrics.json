@@ -1,19 +1,127 @@
 {
-  "model": "StandardScaler + RandomForestClassifier(n_estimators=200, max_depth=6)",
+  "selected_model": "logistic_regression",
+  "selection_rule": "highest mean macro F1 over 10x repeated 5-fold CV on the training set",
   "dataset": "UCI Wine (sklearn.datasets.load_wine)",
-  "trained_at": "2026-11-28T18:31:00+00:00",
+  "trained_at": "2026-11-28T18:44:44+00:00",
   "sklearn_version": "1.5.2",
   "n_train": 133,
   "n_test": 45,
-  "cv_accuracy_mean": 0.9698,
-  "cv_accuracy_std": 0.0151,
+  "model_comparison": {
+    "decision_tree (original lab)": {
+      "cv_accuracy_mean": 0.9081,
+      "cv_accuracy_std": 0.0496,
+      "cv_macro_f1_mean": 0.9101,
+      "cv_macro_f1_std": 0.0491
+    },
+    "logistic_regression": {
+      "cv_accuracy_mean": 0.9797,
+      "cv_accuracy_std": 0.025,
+      "cv_macro_f1_mean": 0.9801,
+      "cv_macro_f1_std": 0.0246
+    },
+    "random_forest": {
+      "cv_accuracy_mean": 0.9766,
+      "cv_accuracy_std": 0.0249,
+      "cv_macro_f1_mean": 0.977,
+      "cv_macro_f1_std": 0.0247
+    }
+  },
   "test_accuracy": 1.0,
   "test_macro_f1": 1.0,
-  "top_features": {
-    "color_intensity": 0.1748,
-    "flavanoids": 0.1692,
-    "proline": 0.1525,
-    "alcohol": 0.1274,
-    "hue": 0.095
-  }
+  "test_confusion_matrix": [
+    [
+      15,
+      0,
+      0
+    ],
+    [
+      0,
+      18,
+      0
+    ],
+    [
+      0,
+      0,
+      12
+    ]
+  ],
+  "noise_test_accuracy": {
+    "decision_tree (original lab)": {
+      "0.0": 0.9556,
+      "0.25": 0.9133,
+      "0.5": 0.8156,
+      "1.0": 0.6778
+    },
+    "logistic_regression": {
+      "0.0": 1.0,
+      "0.25": 0.9822,
+      "0.5": 0.9411,
+      "1.0": 0.8522
+    },
+    "random_forest": {
+      "0.0": 1.0,
+      "0.25": 0.9733,
+      "0.5": 0.9367,
+      "1.0": 0.8233
+    }
+  },
+  "feature_ranges": {
+    "alcohol": [
+      11.03,
+      14.83
+    ],
+    "malic_acid": [
+      0.74,
+      5.8
+    ],
+    "ash": [
+      1.36,
+      3.22
+    ],
+    "alcalinity_of_ash": [
+      10.6,
+      30.0
+    ],
+    "magnesium": [
+      70.0,
+      162.0
+    ],
+    "total_phenols": [
+      0.98,
+      3.88
+    ],
+    "flavanoids": [
+      0.34,
+      3.74
+    ],
+    "nonflavanoid_phenols": [
+      0.13,
+      0.63
+    ],
+    "proanthocyanins": [
+      0.42,
+      3.58
+    ],
+    "color_intensity": [
+      1.28,
+      13.0
+    ],
+    "hue": [
+      0.48,
+      1.71
+    ],
+    "od280_od315_of_diluted_wines": [
+      1.27,
+      3.92
+    ],
+    "proline": [
+      278.0,
+      1515.0
+    ]
+  },
+  "class_names": [
+    "cultivar_0",
+    "cultivar_1",
+    "cultivar_2"
+  ]
 }

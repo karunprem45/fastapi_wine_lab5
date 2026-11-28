@@ -22,6 +22,25 @@ FEATURE_NAMES = [
 
 CLASS_NAMES = ["cultivar_0", "cultivar_1", "cultivar_2"]
 
+# Hard limits for API input. Anything outside these is not a real wine measurement,
+# so the API rejects it with 422. They are roughly 1.5-2.5x the largest value in the
+# dataset, so unusual but possible wines still get through.
+FEATURE_LIMITS = {
+    "alcohol": 20,
+    "malic_acid": 10,
+    "ash": 6,
+    "alcalinity_of_ash": 60,
+    "magnesium": 300,
+    "total_phenols": 8,
+    "flavanoids": 10,
+    "nonflavanoid_phenols": 2,
+    "proanthocyanins": 7,
+    "color_intensity": 25,
+    "hue": 3,
+    "od280_od315_of_diluted_wines": 6,
+    "proline": 4000,
+}
+
 
 def load_data():
     """Load the UCI Wine dataset (178 wines, 13 chemical measurements, 3 cultivars).

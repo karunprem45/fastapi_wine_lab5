@@ -19,3 +19,18 @@ jobs:
         run: python -m src.train
       - name: Run API tests
         run: pytest -v
+
+  docker:
+    needs: train-and-test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build image
+        run: docker build -t wine-api .
+      - name: Start container
+        run: docker run -d --name wine-api -p 8000:8000 wine-api
+      - name: Smoke test the running container
+        run: ./scripts/smoke_test.sh http://localhost:8000
+      - name: Container logs
+        if: always()
+        run: docker logs wine-api

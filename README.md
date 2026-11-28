@@ -1,81 +1,109 @@
 # Lab 5: Wine classifier API with FastAPI
 
-For this lab I took the FastAPI lab from the course repo ([API_Labs/FastAPI_Labs](https://github.com/raminmohammadi/MLOps/tree/main/Labs/API_Labs/FastAPI_Labs)) and changed the dataset, the model and most of the API.
+For this lab I took the FastAPI lab from the course repo ([API_Labs/FastAPI_Labs](https://github.com/raminmohammadi/MLOps/tree/main/Labs/API_Labs/FastAPI_Labs)) and changed the dataset, the model selection, most of the API, and how it is tested and deployed.
 
-The original lab trains a decision tree on Iris and serves it with one `/predict` endpoint. Mine trains a random forest on the UCI Wine dataset (178 wines, 13 chemical measurements, 3 grape cultivars) and serves it with five endpoints.
+The original lab trains a decision tree on Iris and serves it with one `/predict` endpoint. Mine uses the UCI Wine dataset (178 wines, 13 chemical measurements, 3 grape cultivars). It compares three models and serves the best one through six endpoints. It also has input limits, request logging, a metrics endpoint, 16 tests, and a Docker image that CI builds and smoke-tests on every push.
 
 ## Changes from the original lab
 
 | | Original | Mine |
 |---|---|---|
 | Data | Iris, 4 features | Wine, 13 features, stratified 75/25 split |
-| Model | Decision tree, depth 3 | StandardScaler + random forest (200 trees, depth 6) in one sklearn Pipeline |
-| Evaluation | none | 5-fold CV on the training set, accuracy and macro F1 on the test set, saved to `model/metrics.json` |
-| `/predict` output | class number | class number, cultivar name, confidence, probability for each class |
-| Other endpoints | `/` | `/health`, `/model/info`, `/predict/batch` (up to 100 wines) |
-| Validation | type checks | measurements must be ≥ 0, batch must have 1 to 100 wines |
-| Model loading | read from disk on every request | read once when the server starts (FastAPI `lifespan`) |
-| Paths | `../model/...`, only works from inside `src/` | built from the file location, works from the project root |
-| Tests | none | 7 pytest tests with FastAPI's `TestClient` |
-| CI / deploy | none | GitHub Actions retrains and runs the tests on every push, plus a Dockerfile |
+| Model | Decision tree, depth 3 | Compares decision tree, logistic regression and random forest with 10x repeated 5-fold CV, then keeps the best |
+| Evaluation | none | CV accuracy and macro F1, test accuracy, confusion matrix, and a noise test, all saved to `model/metrics.json` |
+| `/predict` output | class number | class, cultivar name, confidence, probability per class, and a list of inputs outside the training range |
+| Other endpoints | `/` | `/health`, `/model/info`, `/metrics`, `/predict/batch` (1 to 100 wines) |
+| Validation | type checks | every feature has a lower limit (0) and a realistic upper limit, and unknown field names are rejected |
+| Errors | `str(e)` returned to the client | real error logged on the server, client gets a generic message plus a request id |
+| Logging | none | one log line per request with method, path, status, latency and request id |
+| Model loading | read from disk on every request | read once at startup (FastAPI `lifespan`) |
+| Tests | none | 16 pytest tests |
+| CI | none | GitHub Actions: train, run tests, build the Docker image, start it, smoke-test it |
+| Docker | none | non-root user, built-in health check |
 
-I put the scaler inside the pipeline so the API can't send unscaled data to the model by mistake. Loading the model once at startup also means a request doesn't pay for a disk read.
+## Model comparison
 
-## Results
+I expected the random forest to win, so I kept the original lab's decision tree as a baseline and added logistic regression as a simpler option. Each model gets the same scaler and is scored with 10x repeated 5-fold CV on the training set (50 fits per model). That way the result doesn't depend on one lucky split.
 
-| Metric | Value |
-|---|---|
-| 5-fold CV accuracy (training set) | 0.970 ± 0.015 |
-| Test accuracy (45 wines) | 1.000 |
-| Test macro F1 | 1.000 |
-| Top features | color_intensity, flavanoids, proline, alcohol, hue |
+| Model | CV accuracy | CV macro F1 |
+|---|---|---|
+| Decision tree, depth 3 (original lab) | 0.908 ± 0.050 | 0.910 ± 0.049 |
+| **Logistic regression (selected)** | **0.980 ± 0.025** | **0.980 ± 0.025** |
+| Random forest, 200 trees | 0.977 ± 0.025 | 0.977 ± 0.025 |
 
-Wine is a small and easy dataset, so 100% on 45 test samples isn't surprising. I'd trust the 97% CV number more.
+Logistic regression and the random forest are basically tied: the 0.003 gap is much smaller than the ±0.025 spread. The script still picks the higher mean, so the API serves logistic regression. A simpler model that's just as accurate is easier to explain and faster to run, so I'm fine with that. The decision tree from the original lab is clearly worse, about 7 points lower and twice as variable.
+
+On the held-out test set (45 wines), the selected model gets every wine right: accuracy 1.0, confusion matrix `[[15,0,0],[0,18,0],[0,0,12]]`. Wine is an easy dataset, so a perfect score on 45 samples doesn't mean much. That's why I added a noise test.
+
+**Noise test.** I add Gaussian noise to the test features, with standard deviation equal to k times each feature's own standard deviation, and average the accuracy over 20 noise draws:
+
+| Model | k = 0 | k = 0.25 | k = 0.5 | k = 1.0 |
+|---|---|---|---|---|
+| Decision tree (original lab) | 0.956 | 0.913 | 0.816 | 0.678 |
+| Logistic regression | 1.000 | 0.982 | 0.941 | 0.852 |
+| Random forest | 1.000 | 0.973 | 0.937 | 0.823 |
+
+The test set is too easy to separate the models, but noise does. Logistic regression holds up best, and the decision tree loses about 28 points at k = 1. This supports the choice more than the 1.0 test score does.
+
+![Model comparison](assets/01_model_comparison.png)
 
 ## Screenshots
 
-**Swagger docs** at `/docs` with all five endpoints:
+**Swagger docs** at `/docs`:
 
-![Swagger docs](assets/01_docs_overview.png)
+![Swagger docs](assets/02_docs_overview.png)
 
-**Single prediction.** This wine is row 59 of the dataset, a cultivar 1 wine. The model gets it right with 0.91 confidence.
+**Single prediction.** Row 59 of the dataset is a cultivar 1 wine. The model predicts it with 0.999 confidence, and `out_of_range_features` is empty because every value is normal.
 
-![Single prediction](assets/02_predict_single.png)
+![Single prediction](assets/03_predict_single.png)
 
-**Batch prediction** with one wine from each cultivar. All three come back correct. The cultivar 2 wine is the least certain (0.71), and most of the remaining probability goes to cultivar 1.
+**Batch prediction** with one wine from each cultivar (rows 0, 59 and 130). All three are correct. The cultivar 2 wine is the least certain (0.64), and most of the remaining probability goes to cultivar 1.
 
-![Batch prediction](assets/03_predict_batch.png)
+![Batch prediction](assets/04_predict_batch.png)
 
-**Model info** returns the features, class names and the metrics saved during training:
+**Unusual input gets flagged, not rejected.** A proline value of 2500 is physically possible, so it passes validation. But it's above anything in the training data (max about 1680), so the API still predicts and lists `proline` under `out_of_range_features`. That way the caller knows the prediction is less reliable.
 
-![Model info](assets/04_model_info.png)
+![Out of range flag](assets/05_out_of_range_flag.png)
 
-**Validation.** A negative alcohol value and a missing `proline` field both get rejected with a 422 error before anything reaches the model:
+**Validation.** This request has a misspelled field (`alcohl`) and a proline of 999999. It is rejected with 422, and the response lists every problem: the missing `alcohol`, proline over the 4000 limit, and the unknown field.
 
-![Validation error](assets/05_validation_error.png)
+![Validation error](assets/06_validation_error.png)
 
-**Tests** passing locally:
+**`/metrics`** counts requests, status codes, average latency, predictions per class and out-of-range inputs since startup. Every response also carries `x-request-id` and `x-process-time-ms` headers.
 
-![pytest](assets/06_pytest.png)
+![Metrics](assets/07_metrics.png)
 
-**GitHub Actions** run on push:
+**Server log.** One line per request, and the request id matches the response header. If an endpoint crashes, the full traceback goes to this log under the same id, and the client only sees `{"detail": "Internal server error", "request_id": "..."}`.
 
-![GitHub Actions](assets/07_github_actions.png)
+![Request logs](assets/08_request_logs.png)
+
+**Tests:**
+
+![pytest](assets/09_pytest.png)
+
+**Docker.** A fresh build with no cache, then a run, a smoke test, and `docker ps` showing the container's health check as healthy:
+
+![Docker](assets/10_docker.png)
+
+**GitHub Actions.** The second job builds the same image and runs the same smoke test against it:
+
+![GitHub Actions](assets/11_github_actions.png)
 
 ## Project layout
 
 ```
 fastapi_wine_lab5/
-├── .github/workflows/ci.yml   train + test on push
+├── .github/workflows/ci.yml   train + test, then docker build + smoke test
 ├── assets/                    screenshots
 ├── model/
-│   ├── wine_model.pkl
-│   └── metrics.json
+│   ├── wine_model.pkl         selected pipeline (scaler + model)
+│   └── metrics.json           comparison, test results, noise test, training feature ranges
+├── scripts/smoke_test.sh      calls a running server and fails on any bad response
 ├── src/
-│   ├── data.py                load data, stratified split
-│   ├── train.py               train, evaluate, save
-│   ├── predict.py             load model, predict with probabilities
-│   └── main.py                FastAPI app
+│   ├── data.py                load data, split, input limits
+│   ├── train.py               compare models, pick best, evaluate, save
+│   ├── predict.py             load model, predict, flag out-of-range inputs
+│   └── main.py                FastAPI app, logging middleware, metrics
 ├── tests/test_api.py
 ├── Dockerfile
 └── requirements.txt
@@ -88,7 +116,7 @@ python3.11 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 
-python -m src.train              # retrains and overwrites model/
+python -m src.train              # compares models, saves the best to model/
 uvicorn src.main:app --reload    # http://127.0.0.1:8000/docs
 pytest -v
 ```
@@ -99,7 +127,8 @@ With Docker:
 
 ```bash
 docker build -t wine-api .
-docker run -p 8000:8000 wine-api
+docker run -d -p 8000:8000 --name wine-api wine-api
+./scripts/smoke_test.sh http://localhost:8000
 ```
 
 ## Endpoints
@@ -107,12 +136,25 @@ docker run -p 8000:8000 wine-api
 | Method | Path | What it does |
 |---|---|---|
 | GET | `/` | name of the service and a link to the docs |
-| GET | `/health` | says whether the model is loaded |
-| GET | `/model/info` | feature names, class names, saved metrics |
+| GET | `/health` | says whether the model is loaded (used by the Docker health check) |
+| GET | `/model/info` | selected model, comparison table, test results, noise test |
+| GET | `/metrics` | request and prediction counts since startup |
 | POST | `/predict` | one wine |
 | POST | `/predict/batch` | list of 1 to 100 wines |
 
-Example request:
+Input limits (upper bound for each feature; all must be ≥ 0):
+
+| alcohol | malic_acid | ash | alcalinity_of_ash | magnesium | total_phenols | flavanoids |
+|---|---|---|---|---|---|---|
+| 20 | 10 | 6 | 60 | 300 | 8 | 10 |
+
+| nonflavanoid_phenols | proanthocyanins | color_intensity | hue | od280_od315 | proline |
+|---|---|---|---|---|---|
+| 2 | 7 | 25 | 3 | 6 | 4000 |
+
+These are about 1.5 to 2.5 times the largest value in the dataset. A value above the limit is almost certainly a typo or a unit mix-up, so it's rejected. A value inside the limit but outside the training range is allowed but flagged.
+
+Example:
 
 ```bash
 curl -X POST http://127.0.0.1:8000/predict \
@@ -123,17 +165,26 @@ curl -X POST http://127.0.0.1:8000/predict \
        "hue":1.05,"od280_od315_of_diluted_wines":1.82,"proline":520}'
 ```
 
-Response:
-
 ```json
-{"class_id": 1, "cultivar": "cultivar_1", "confidence": 0.91,
- "probabilities": {"cultivar_0": 0.005, "cultivar_1": 0.91, "cultivar_2": 0.085}}
+{"class_id": 1, "cultivar": "cultivar_1", "confidence": 0.999,
+ "probabilities": {"cultivar_0": 0.0003, "cultivar_1": 0.999, "cultivar_2": 0.0007},
+ "out_of_range_features": []}
 ```
 
 ## What the tests check
 
 - `/health` reports the model as loaded
-- `/model/info` lists all 13 features, and the saved test accuracy is at least 0.9
-- `/predict` gets a known cultivar 0 wine right, and its probabilities add up to 1
+- `/model/info` has all three models in the comparison, and the selected one really has the best CV F1
+- `/predict` gets a known cultivar 0 wine right, its probabilities add up to 1, and nothing is flagged
 - `/predict/batch` gets one wine from each cultivar right
-- a missing field, a negative value and an empty batch each return 422
+- a proline of 2500 returns 200 with `proline` flagged
+- a missing field, a negative value, values over the limit (3 cases), an unknown field, an empty batch and a batch of 101 each return 422
+- request id and timing headers are set, and a request id sent by the client is echoed back
+- a forced crash inside the model returns a generic 500 with the request id, and the internal error text does not appear in the response
+- `/metrics` counts go up correctly after predictions and errors
+
+## Limitations
+
+- `/metrics` is kept in memory, so it resets on restart and isn't shared between workers. A real deployment would export to Prometheus or similar.
+- The input limits are my own estimates from the dataset, not from a wine chemistry reference.
+- The model was trained on 133 wines from one region of Italy, so the out-of-range flag matters for wines from anywhere else.
