@@ -1,0 +1,19 @@
+{
+  "model": "StandardScaler + RandomForestClassifier(n_estimators=200, max_depth=6)",
+  "dataset": "UCI Wine (sklearn.datasets.load_wine)",
+  "trained_at": "2026-11-28T18:31:00+00:00",
+  "sklearn_version": "1.5.2",
+  "n_train": 133,
+  "n_test": 45,
+  "cv_accuracy_mean": 0.9698,
+  "cv_accuracy_std": 0.0151,
+  "test_accuracy": 1.0,
+  "test_macro_f1": 1.0,
+  "top_features": {
+    "color_intensity": 0.1748,
+    "flavanoids": 0.1692,
+    "proline": 0.1525,
+    "alcohol": 0.1274,
+    "hue": 0.095
+  }
+}
