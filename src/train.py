@@ -86,6 +86,8 @@ def fit_model(data_path=None):
     print(describe(X, y) + "\n")
     X_train, X_test, y_train, y_test = split_data(X, y)
 
+    # Model selection uses the training set only. X_test is not touched until a model
+    # has been picked, so the test results below are an unbiased estimate.
     comparison = compare_models(X_train, y_train)
     best_name = max(comparison, key=lambda n: comparison[n]["cv_macro_f1_mean"])
 
@@ -93,7 +95,8 @@ def fit_model(data_path=None):
     y_pred = model.predict(X_test)
     feature_std = X_train.std(axis=0)
 
-    # noise test for every candidate, so the README can compare them
+    # Noise test for every candidate. Reporting only: it runs after selection and
+    # does not change which model is saved.
     noise = {
         name: noise_test(build_pipeline(clf).fit(X_train, y_train), X_test, y_test, feature_std)
         for name, clf in candidates().items()

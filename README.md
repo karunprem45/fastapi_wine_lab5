@@ -43,6 +43,8 @@ If anything fails, training stops with exit code 1 and lists every problem with 
 
 I expected the random forest to win, so I kept the original lab's decision tree as a baseline and added logistic regression as a simpler option. Each model gets the same scaler and is scored with 10x repeated 5-fold CV on the training set (50 fits per model). That way the result doesn't depend on one lucky split.
 
+**The model is picked by CV score only.** The test set (45 wines) is split off first and isn't used until the model has been chosen. Then it is used once to report the final numbers. The scaler sits inside the pipeline, so every CV fold fits its own scaler on its own training part and nothing leaks from the validation folds.
+
 | Model | CV accuracy | CV macro F1 |
 |---|---|---|
 | Decision tree, depth 3 (original lab) | 0.908 ± 0.050 | 0.910 ± 0.049 |
@@ -61,7 +63,7 @@ On the held-out test set (45 wines), the selected model gets every wine right: a
 | Logistic regression | 1.000 | 0.982 | 0.941 | 0.852 |
 | Random forest | 1.000 | 0.973 | 0.937 | 0.823 |
 
-The test set is too easy to separate the models, but noise does. Logistic regression holds up best, and the decision tree loses about 28 points at k = 1. This supports the choice more than the 1.0 test score does.
+Without noise the test set is too easy to separate the models, but with noise the differences show. Logistic regression holds up best, and the decision tree loses about 28 points at k = 1. The noise test is only a report. It runs after the model has been picked, and it doesn't change what gets saved. It does agree with the CV result, though, which is reassuring.
 
 ![Model comparison](assets/02_model_comparison.png)
 
@@ -214,6 +216,15 @@ Data (`tests/test_data.py`):
 - the real CSV passes and has 178 rows and 13 features
 - a misspelled column, an empty cell, a text value, a label of 3, out-of-range values, a duplicate row and a class with only 5 rows are each caught
 - when there are several problems, all of them are reported, not just the first
+
+## What I learned
+
+- **Pick the model with CV, then touch the test set once.** In Lab 3 I picked the champion by test RMSE, and the feedback was to use CV RMSE so the test set stays truly held out. Here selection only looks at CV scores on the training set. The test set is opened after the choice is made, so the reported test numbers are an honest estimate.
+- **The model I expected to win didn't.** I assumed the random forest would beat logistic regression. Over 50 CV fits they're tied within noise, and logistic regression holds up slightly better when noise is added. I let the selection rule decide instead of my expectation.
+- **A perfect test score can hide differences.** All three models look fine on clean test data, but adding noise showed that the original decision tree breaks down much faster.
+- **Check the data before training, not after.** Putting the checks in front of training means a broken CSV fails the Docker build and CI, instead of quietly producing a worse model.
+- **Reject vs. flag.** Some inputs are impossible (negative magnesium), so the API rejects them. Others are just unusual (very high proline), so the API answers but warns. Getting that split right was more useful than adding more validation rules.
+- **Tests should stand alone.** My first metrics test only passed because another test had run before it. Using a fixture for the broken model fixed that, and now every test passes on its own.
 
 ## Limitations
 
